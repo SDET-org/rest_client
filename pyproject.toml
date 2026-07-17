@@ -7,7 +7,7 @@ authors = [
 ]
 license = "MIT"
 readme = "README.md"
-requires-python = ">=3.11,<4.0"
+requires-python = ">=3.13,<4.0"
 dependencies = [
     "httpx (>=0.28.1,<0.29.0)",
     "curlify2 (>=2.0.0,<3.0.0)",
@@ -19,8 +19,61 @@ dependencies = [
 
 [tool.poetry]
 packages = [{include = "restclient"}]
+# py.typed must be shipped in the built artifacts, not just present in the repo:
+# without it in the wheel, PEP 561 tells type checkers to ignore this package's
+# annotations entirely and every consumer sees `Any`.
+include = [{path = "restclient/py.typed", format = ["sdist", "wheel"]}]
 
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
 build-backend = "poetry.core.masonry.api"
+
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# See README: ANN401 is the rule that stops a bare `Any` from being an easy way
+# to silence the type checker.
+select = ["E", "F", "I", "UP", "ANN", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["restclient"]
+
+# --- Baseline: every function must be annotated, and bodies are checked ---
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+
+# --- The flags that make the annotations mean something ---
+# Without these, mypy accepts `-> Any` and bare `dict` and reports success, so
+# `Any` becomes the path of least resistance to a green build. This matters more
+# in a distributed package than in an application: these annotations are the
+# public API that every consumer type-checks against.
+warn_return_any = true         # catches Any leaking out through a declared type
+disallow_any_generics = true   # bare `dict` / `Callable` are implicitly Any-parameterised
+warn_unused_ignores = true     # a `# type: ignore` that suppresses nothing is an error
+warn_redundant_casts = true
+no_implicit_optional = true
+strict_equality = true
+warn_unreachable = true
+
+# Not enabled: disallow_untyped_calls / disallow_untyped_decorators.
+# allure ships a py.typed marker but its own functions carry no annotations, so
+# every allure call would error with no fix available on our side.
+
+# Only these are genuinely missing stubs. Listing them explicitly instead of a
+# global ignore_missing_imports keeps a typo in any other import an error.
+[[tool.mypy.overrides]]
+module = ["curlify2.*", "swagger_coverage_py.*"]
+ignore_missing_imports = true
+
+
+[dependency-groups]
+lint = [
+    "ruff (>=0.15.21,<0.16.0)",
+    "mypy (>=2.3.0,<3.0.0)",
+    "pre-commit (>=4.6.0,<5.0.0)"
+]
